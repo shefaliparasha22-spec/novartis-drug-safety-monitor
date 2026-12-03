@@ -105,16 +105,29 @@ LABEL_SECTIONS = [
 
 
 def get_label(brand):
-    """Latest FDA label for a brand as {section_name: text}."""
-    data = _get(LABEL_URL, {
-        "search": f'openfda.brand_name.exact:"{_clean(brand)}"',
-        "sort": "effective_time:desc",
-        "limit": 1,
-    })
-    results = data.get("results", [])
-    if not results:
+    """Latest FDA label for a brand as {section_name: text}.
+
+    FAERS brand names are UPPERCASE but label brand names are often mixed case,
+    so try a case-insensitive search first, then fall back to other fields.
+    """
+    name = _clean(brand)
+    searches = [
+        f'openfda.brand_name:"{name}"',          # case-insensitive match
+        f'openfda.brand_name.exact:"{name}"',    # exact match
+        f'openfda.generic_name:"{name}"',        # sometimes listed as generic
+    ]
+    rec = None
+    for search in searches:
+        try:
+            data = _get(LABEL_URL, {"search": search, "sort": "effective_time:desc", "limit": 1})
+        except OpenFDAError:
+            data = _get(LABEL_URL, {"search": search, "limit": 1})  # retry without sort
+        results = data.get("results", [])
+        if results:
+            rec = results[0]
+            break
+    if rec is None:
         return {}
-    rec = results[0]
     label = {}
     for sec in LABEL_SECTIONS:
         if sec in rec:
